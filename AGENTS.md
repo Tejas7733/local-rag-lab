@@ -7,6 +7,19 @@ You are implementing tasks for the Local RAG Lab. Tejas supervises; Muse plans a
 2. Read `README.md` for architecture and stack.
 3. Work on branch `task/<issue-number>-<slug>`. One task per PR.
 
+## Handoff workflow (no copy-paste)
+GitHub is the shared memory between Tejas, the implementing agent, and Muse the reviewer. Nobody pastes code, diffs, or long agent reports into chat.
+
+1. **Task spec = GitHub Issue.** Read the issue yourself; do not ask Tejas to paste it. If acceptance criteria are missing or contradictory, comment on the issue and stop.
+2. **Branch early, push early.** Create `task/<issue-number>-<slug>`, make the first small commit, push it, and open a **draft PR** linked with `Closes #<issue-number>`. Keep pushing to the same branch as you work; the PR updates itself.
+3. **PR description is your report.** Use the PR template: what changed, why, exact verification commands and their real results, eval results if retrieval/prompts changed, blockers, reviewer notes. Never claim a check you did not run; if a tool is missing or broken, say so in Blockers instead of faking verification.
+4. **Review happens on the PR.** Muse reads the diff on GitHub and leaves review comments on the exact lines. Tejas will tell you only: "Fix the review comments on PR #N and push."
+5. **Fixing review comments:** read every unresolved comment on the PR, fix them on the same branch, push, and reply on each comment with what changed. Do not open a second PR for fixes.
+6. **Tejas merges.** Never merge your own PR, never push directly to `main`, and never force-push a branch that is under review without saying so on the PR.
+7. **Unpushed work does not exist for the reviewer.** If it is not pushed, Muse cannot see it. Push = handoff.
+
+Tejas's whole typing per task should be about three short lines: implement the issue, ask Muse to review the PR, ask the agent to fix the comments.
+
 ## Project rules
 - Local-first, zero recurring cost. Free/local models by default; no paid API calls.
 - Private documents and their contents never leave the machine. No cloud fallback for private data.
