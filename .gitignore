@@ -1,0 +1,68 @@
+# Local RAG Lab - Git Ignore Rules
+
+# Environment files (secrets, local config)
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.ruff_cache/
+.uv/
+*.egg-info/
+dist/
+build/
+pip-wheel-metadata/
+
+# IDE
+.idea/
+.vscode/
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Docker
+docker-compose.override.yml
+
+# Corpus (documents live outside repo, never committed)
+# C:\Users\Tejas\Documents\rag-corpus/
+
+# Model weights (downloaded separately)
+models/
+*.bin
+*.safetensors
+*.gguf
+
+# Evaluation outputs
+evals/runs/
+evals/results/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
