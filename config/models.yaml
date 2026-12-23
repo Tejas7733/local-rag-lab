@@ -1,0 +1,140 @@
+# Model Roles Configuration for Local RAG Lab
+# Code never names a model directly; roles are resolved from profiles.
+# Profiles: local (default), hybrid, nvidia, gcp
+# Swap = config edit + eval gate. New model becomes default only after beating incumbent on golden set.
+
+profiles:
+  local:
+    description: "Fully local, zero cost, private. Default profile."
+    generator:
+      role: "generator"
+      provider: "strata"
+      model: "qwen4-35b-a3b-compact"
+      base_url: "http://127.0.0.1:8080/v1"
+      api_key: "not-needed"
+      params:
+        temperature: 0.1
+        max_tokens: 2048
+    embedder:
+      role: "embedder"
+      provider: "local"
+      model: "qwen3-embedding-0.6b"
+      device: "cpu"
+      dimensions: 1024
+      batch_size: 32
+    reranker:
+      role: "reranker"
+      provider: "local"
+      model: "bge-reranker-v2-m3"
+      device: "cpu"
+      batch_size: 16
+      top_k: 20
+    judge:
+      role: "judge"
+      provider: "local"
+      model: "qwen4-35b-a3b-compact"
+      base_url: "http://127.0.0.1:8080/v1"
+      params:
+        temperature: 0.0
+
+  hybrid:
+    description: "Local retrieval, cloud generation. Private docs stay local."
+    generator:
+      role: "generator"
+      provider: "openai"
+      model: "gpt-4o-mini"
+      # API key from env var OPENAI_API_KEY
+      params:
+        temperature: 0.1
+        max_tokens: 2048
+    embedder:
+      role: "embedder"
+      provider: "local"
+      model: "qwen3-embedding-0.6b"
+      device: "cpu"
+      dimensions: 1024
+      batch_size: 32
+    reranker:
+      role: "reranker"
+      provider: "local"
+      model: "bge-reranker-v2-m3"
+      device: "cpu"
+      batch_size: 16
+      top_k: 20
+    judge:
+      role: "judge"
+      provider: "openai"
+      model: "gpt-4o-mini"
+      params:
+        temperature: 0.0
+
+  nvidia:
+    description: "NVIDIA NIM models via API."
+    generator:
+      role: "generator"
+      provider: "nvidia"
+      model: "nemotron-3-ultra"
+      base_url: "https://integrate.api.nvidia.com/v1"
+      # API key from env var NVIDIA_API_KEY
+      params:
+        temperature: 0.1
+        max_tokens: 2048
+    embedder:
+      role: "embedder"
+      provider: "nvidia"
+      model: "nvidia/nv-embedqa-e5-v5"
+      base_url: "https://integrate.api.nvidia.com/v1"
+      dimensions: 1024
+    reranker:
+      role: "reranker"
+      provider: "nvidia"
+      model: "nvidia/nv-rerankqa-mistral-4b-v3"
+      base_url: "https://integrate.api.nvidia.com/v1"
+      top_k: 20
+    judge:
+      role: "judge"
+      provider: "nvidia"
+      model: "kimi-k3.1-pro"
+      params:
+        temperature: 0.0
+
+  gcp:
+    description: "Google Cloud Vertex AI / Gemini."
+    generator:
+      role: "generator"
+      provider: "vertexai"
+      model: "gemini-1.5-pro"
+      project_id: "${GCP_PROJECT_ID}"
+      location: "us-central1"
+      params:
+        temperature: 0.1
+        max_output_tokens: 2048
+    embedder:
+      role: "embedder"
+      provider: "vertexai"
+      model: "text-embedding-004"
+      project_id: "${GCP_PROJECT_ID}"
+      location: "us-central1"
+      dimensions: 768
+    reranker:
+      role: "reranker"
+      provider: "vertexai"
+      model: "gemini-1.5-flash"
+      project_id: "${GCP_PROJECT_ID}"
+      location: "us-central1"
+      top_k: 20
+    judge:
+      role: "judge"
+      provider: "vertexai"
+      model: "gemini-1.5-pro"
+      project_id: "${GCP_PROJECT_ID}"
+      location: "us-central1"
+      params:
+        temperature: 0.0
+
+# Active profile (can be overridden by ENV: MODEL_PROFILE)
+active_profile: "local"
+
+# Embedder version tracking (changing embedder requires re-indexing)
+# Stored with every chunk for migration/dual-index support
+embedder_version: "qwen3-embedding-0.6b@1024d"
