@@ -11,8 +11,6 @@ dependencies = []
 [tool.uv.workspace]
 members = [
     "apps/api",
-    "apps/worker",
-    "packages/shared",
 ]
 
 [tool.uv]
@@ -50,7 +48,7 @@ line-ending = "lf"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["apps/api/tests", "apps/worker/tests", "packages/shared/tests"]
+testpaths = ["apps/api/tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_default_fixture_loop_scope = "function"

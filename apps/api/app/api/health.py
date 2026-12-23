@@ -71,16 +71,16 @@ async def detailed_health_check() -> DetailedHealthResponse:
             database_version=pg_version.split(" ")[1] if pg_version else None,
             pgvector_version=vector_version,
         )
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "status": "degraded",
                 "version": settings.app_version,
                 "database": "disconnected",
-                "error": str(e),
+                "error": "database connection failed",
             },
-        ) from e
+        ) from None
 
 
 @router.get("/health/ready", response_model=HealthResponse)

@@ -7,7 +7,7 @@ from httpx import ASGITransport, AsyncClient
 
 @pytest.mark.asyncio
 async def test_health_check() -> None:
-    """Test basic health check endpoint returns 200 OK."""
+    """Test basic health check endpoint returns 200 OK (no DB check)."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/v1/health")
 
@@ -19,35 +19,33 @@ async def test_health_check() -> None:
 
 
 @pytest.mark.asyncio
-async def test_readiness_check() -> None:
-    """Test readiness check endpoint."""
+async def test_readiness_check_without_db() -> None:
+    """Test readiness check returns 503 when database is unavailable."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/v1/health/ready")
 
-    # Readiness check may fail if database is not running (expected in test env)
-    # We just verify the endpoint exists and returns appropriate status codes
-    assert response.status_code in (200, 503)
+    # Without database, readiness check should return 503
+    assert response.status_code == 503
     data = response.json()
-    # Handle both success and error response formats
-    if "detail" in data:
-        data = data["detail"]
-    assert "status" in data
-    assert "version" in data
-    assert "database" in data
+    assert "detail" in data
+    detail = data["detail"]
+    assert detail["status"] == "not_ready"
+    assert "version" in detail
+    assert detail["database"] == "disconnected"
 
 
 @pytest.mark.asyncio
-async def test_detailed_health_check() -> None:
-    """Test detailed health check endpoint."""
+async def test_detailed_health_check_without_db() -> None:
+    """Test detailed health check returns 503 when database is unavailable."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/v1/health/detailed")
 
-    # Detailed health check may fail if database is not running
-    assert response.status_code in (200, 503)
+    # Without database, detailed check should return 503
+    assert response.status_code == 503
     data = response.json()
-    # Handle both success and error response formats
-    if "detail" in data:
-        data = data["detail"]
-    assert "status" in data
-    assert "version" in data
-    assert "database" in data
+    assert "detail" in data
+    detail = data["detail"]
+    assert detail["status"] == "degraded"
+    assert "version" in detail
+    assert detail["database"] == "disconnected"
+    assert detail["error"] == "database connection failed"
