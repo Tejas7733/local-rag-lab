@@ -17,8 +17,9 @@ from uuid import UUID
 
 from app.db.models import IngestionStage, IngestionStatus
 from app.db.session import db
-from app.services.chunker import ChunkConfig
+from app.services.chunker import ChunkConfig, chunk_document
 from app.services.document_parser import DocumentParseError, parse_document
+from app.services.embedder import EmbeddingResult
 from app.services.ingest_scanner import IngestScanner
 from app.services.real_embedder import RealEmbedder
 from app.services.storage import store_document
@@ -30,7 +31,7 @@ class ProcessedFile:
 
     path: str
     is_new: bool
-    parents: int = 0
+    chunks: int = 0
     error: str | None = None
 
 
@@ -85,17 +86,26 @@ class IngestWorker:
 
     # ---------------------------------------------------------- job pipeline
     async def process_job(self, job_id: UUID) -> None:
-        """Process every corpus file for ``job_id``: parse→chunk→embed→store."""
+        """Process every corpus file for ``job_id``: parse→chunk→embed→store.
+
+        Re-stores documents that have 0 chunks (e.g. a previously failed run),
+        skips documents that already have chunks, fails empty/corrupt files
+        without aborting the job, and aggregates errors into the job record.
+        ``chunks_created`` counts child chunks, not parents.
+        """
         await self.scanner.update_ingestion_job(job_id, stage=IngestionStage.PARSING)
 
         processed = 0
         deduped = 0
         chunks_created = 0
+        stored = 0
+        errors: list[str] = []
 
         async for file_path in self.scanner.scan_files():
             scan_result = await self.scanner.process_file(file_path, job_id)
 
-            if not scan_result.is_new:
+            # Re-store when no chunks exist; skip only when chunks already stored.
+            if await self.scanner.count_chunks_for_document(scan_result.document_id) > 0:
                 deduped += 1
                 continue
 
@@ -103,18 +113,14 @@ class IngestWorker:
                 processed_file = await self.process_file(
                     file_path, scan_result.document_id, job_id
                 )
-            except DocumentParseError as exc:
-                # corrupt → fail this file, continue with the rest
+            except (DocumentParseError, ValueError) as exc:
+                # fail this file only; continue with the rest
                 processed += 1
-                await self._record_error(job_id, str(exc))
-                continue
-            except ValueError as exc:
-                # empty text → fail this file, continue with the rest
-                processed += 1
-                await self._record_error(job_id, str(exc))
+                errors.append(f"{scan_result.path}: {exc}")
                 continue
 
-            chunks_created += processed_file.parents
+            chunks_created += processed_file.chunks
+            stored += 1
             processed += 1
 
             await self.scanner.update_ingestion_job(
@@ -124,33 +130,49 @@ class IngestWorker:
                 chunks_created=chunks_created,
             )
 
+        if errors:
+            status = IngestionStatus.FAILED if stored == 0 else IngestionStatus.COMPLETED
+            error_message = "; ".join(errors)
+        else:
+            status = IngestionStatus.COMPLETED
+            error_message = None
+
         await self.scanner.update_ingestion_job(
             job_id,
             stage=IngestionStage.COMPLETED,
-            status=IngestionStatus.COMPLETED,
+            status=status,
             files_processed=processed,
             files_deduped=deduped,
             chunks_created=chunks_created,
+            error_message=error_message,
             completed_at=datetime.now(UTC),
         )
 
     async def process_file(
         self, file_path: Path, document_id: UUID, job_id: UUID
     ) -> ProcessedFile:
-        """Parse (to_thread), chunk, embed, store one new document."""
+        """Parse (to_thread), chunk, embed_many (to_thread), store (no sync embed in txn)."""
         text = await asyncio.to_thread(parse_document, file_path)
         if not text or not text.strip():
             raise ValueError(f"Empty text: {file_path}")
 
+        parents = chunk_document(text, self.config)
+        child_contents = [c.content for parent in parents for c in parent.children]
+
+        embeddings: dict[str, EmbeddingResult] = {}
+        if child_contents:
+            results = await asyncio.to_thread(self.embedder.embed_many, child_contents)
+            embeddings = dict(zip(child_contents, results, strict=False))
+
         await self.scanner.update_ingestion_job(job_id, stage=IngestionStage.EMBEDDING)
         async with db.transaction() as conn:
-            parents = await store_document(
-                conn, document_id, text, self.config, self.embedder
+            chunks = await store_document(
+                conn, document_id, text, self.config, embeddings=embeddings
             )
         return ProcessedFile(
             path=str(file_path),
             is_new=True,
-            parents=parents,
+            chunks=chunks,
         )
 
     # --------------------------------------------------------------- errors

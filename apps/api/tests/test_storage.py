@@ -132,7 +132,7 @@ async def test_store_twice_no_duplication():
         # First store
         n1 = await store_document(conn, doc_id, text, config, embedder)
         p1, c1 = await counts(conn)
-        assert n1 == p1
+        assert n1 == c1  # store_document returns chunk count
 
         # Second store — counts must be unchanged
         n2 = await store_document(conn, doc_id, text, config, embedder)

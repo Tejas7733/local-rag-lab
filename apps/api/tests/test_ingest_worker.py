@@ -1,17 +1,22 @@
 """E2E tests for the ingestion worker loop (Session 2B-5).
 
-Covers: claim one job, parse via ``to_thread``, chunk, RealEmbedder-compatible
-embedder, store_document, empty text=fail, corrupt=fail continue, empty queue
-exit, plus md/txt/pdf + corrupt + rerun-no-duplicate.
+Covers: claim one job, parse via ``to_thread``, chunk, embed_many via
+``to_thread`` before the DB transaction, store_document,
+re-store existing docs with 0 chunks / skip when chunks exist,
+chunks_created counts chunks, corrupt/empty fail-continue with
+aggregated errors + partial/failed job, empty-queue exit, next job.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import tempfile
 from pathlib import Path
+from uuid import UUID
 
 import pytest
+from app.db.models import INSERT_DOCUMENT
 from app.db.session import db
 from app.services.chunker import ChunkConfig
 from app.services.embedder import FakeEmbedder
@@ -72,7 +77,6 @@ def scanner(corpus):
 
 @pytest.fixture
 def worker(corpus):
-    """Worker with a deterministic embedder (no model download)."""
     return IngestWorker(
         str(corpus),
         embedder=FakeEmbedder(model="fake-model", dim=1024),
@@ -96,54 +100,115 @@ def counts():
 
 @pytest.mark.asyncio
 async def test_worker_processes_md_txt_pdf_skips_corrupt_and_empty(corpus, scanner, worker):
-    """md/txt/pdf are stored; corrupt and empty files fail but the job completes."""
-    # Sanity: the synthetic PDF really extracts text.
+    """md/txt/pdf stored; corrupt and empty fail but job completes (partial)."""
     pdf_text = PdfReader(io.BytesIO(make_pdf("Hello PDF World"))).pages[0].extract_text()
     assert "Hello PDF World" in pdf_text
 
     job = await scanner.create_ingestion_job(files_total=5)
-    assert job.status == "running"
-
-    processed = await worker.run_once()
-    assert processed is True  # claimed and ran a job
+    assert await worker.run_once() is True
 
     job = await scanner.get_ingestion_job(job.id)
     assert job.status == "completed"
-    assert job.chunks_created > 0
+    assert job.chunks_created == 3  # chunks, not parents
+    assert "broken.pdf" in (job.error_message or "")
+    assert "empty.txt" in (job.error_message or "")
 
     async with db.transaction() as conn:
         documents, parents, chunks = await counts()(conn)
-    # 5 files scanned (incl. corrupt + empty), 3 stored (md/txt/pdf).
     assert documents == 5
-    assert parents == 3  # one parent per stored doc (text < parent_size)
-    assert chunks == 3   # one child per short parent
+    assert parents == 3
+    assert chunks == 3
 
 
 @pytest.mark.asyncio
-async def test_worker_rerun_no_duplicate(corpus, scanner, worker):
-    """Running the worker twice stores parents/chunks exactly once."""
+async def test_worker_restore_seeded_doc_no_chunks(corpus, scanner, worker):
+    """Existing document with 0 chunks is re-stored; skip only if chunks exist."""
+    text = "seeded document content here for testing re-store."
+    sha256 = hashlib.sha256(text.encode()).hexdigest()
+    (corpus / "seed.txt").write_text(text)
+
+    # Seed a document row directly (no chunks), then scan same content -> deduped doc, 0 chunks.
+    async with db.transaction() as conn:
+        res = await conn.execute(
+            INSERT_DOCUMENT,
+            {
+                "path": "seed.txt",
+                "sha256": sha256,
+                "size_bytes": len(text),
+                "modified_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+        seeded_id = UUID(str((await res.fetchone())[0]))
+
+    job = await scanner.create_ingestion_job(files_total=1)
+    assert await worker.run_once() is True
+
+    job = await scanner.get_ingestion_job(job.id)
+    assert job.status == "completed"
+    assert job.chunks_created == 4  # note.txt, readme.md, paper.pdf, seed.txt
+
+    async with db.transaction() as conn:
+        # document still one row, chunks now exist
+        r = await conn.execute("SELECT count(*) FROM documents WHERE id = %s", (str(seeded_id),))
+        assert (await r.fetchone())[0] == 1
+        sql = (
+            "SELECT count(*) FROM chunks "
+            "WHERE parent_id IN (SELECT id FROM parents WHERE document_id = %s)"
+        )
+        r = await conn.execute(sql, (str(seeded_id),))
+        assert (await r.fetchone())[0] == 1
+
+
+@pytest.mark.asyncio
+async def test_worker_skip_if_chunks_exist(corpus, scanner, worker):
+    """Documents that already have chunks are skipped on rerun (no duplicates)."""
     await scanner.create_ingestion_job(files_total=5)
-    await worker.run_once()
+    assert await worker.run_once() is True
 
     async with db.transaction() as conn:
-        _, parents1, chunks1 = await counts()(conn)
+        _, _, chunks1 = await counts()(conn)
 
-    # Rerun: every file dedupes, nothing re-stored.
+    # Rerun: every doc already has chunks -> skipped, chunks unchanged.
     job2 = await scanner.create_ingestion_job(files_total=5)
-    await worker.run_once()
+    assert await worker.run_once() is True
     job2 = await scanner.get_ingestion_job(job2.id)
-    assert job2.status == "completed"
+    # corrupt/empty files have 0 chunks -> retried and fail again, so job2 is FAILED
+    # (no new chunks stored). The key invariant: chunks unchanged.
+    assert job2.status == "failed"
+    assert job2.chunks_created == 0
+    assert job2.error_message is not None
 
     async with db.transaction() as conn:
-        _, parents2, chunks2 = await counts()(conn)
+        _, _, chunks2 = await counts()(conn)
 
-    assert parents2 == parents1
     assert chunks2 == chunks1
 
 
 @pytest.mark.asyncio
 async def test_worker_empty_queue_exits(scanner, worker):
-    """With no running jobs, claim returns None and the loop exits."""
+    """No running jobs -> claim returns None, run_forever returns without hanging."""
     assert await worker.run_once() is False
-    # run_forever should return without hanging.
     await asyncio.wait_for(worker.run_forever(), timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_next_job_after_partial_failure(corpus, scanner, worker):
+    """After a partial-failure job, the next job is claimed and runs."""
+    # Job 1: good + corrupt -> partial completion with aggregated error.
+    job1 = await scanner.create_ingestion_job(files_total=2)
+    assert await worker.run_once() is True
+    job1 = await scanner.get_ingestion_job(job1.id)
+    assert job1.status == "completed"
+    assert job1.error_message is not None and "broken.pdf" in job1.error_message
+
+    # Job 2: same corpus, good doc already has chunks (skipped), corrupt retried and fails again.
+    job2 = await scanner.create_ingestion_job(files_total=2)
+    assert await worker.run_once() is True
+    job2 = await scanner.get_ingestion_job(job2.id)
+    assert job2.status == "failed"
+    assert job2.error_message is not None
+
+    # Both jobs recorded; worker kept going to the next job.
+    async with db.transaction() as conn:
+        r = await conn.execute("SELECT count(*) FROM ingestion_jobs")
+        assert (await r.fetchone())[0] == 2

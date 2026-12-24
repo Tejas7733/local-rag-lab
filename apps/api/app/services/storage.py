@@ -69,17 +69,20 @@ async def store_document(
     document_id,
     text: str,
     config: ChunkConfig,
-    embedder,
+    embedder=None,
+    embeddings: dict[str, EmbeddingResult] | None = None,
 ) -> int:
     """Store parents + chunks for a document, delete-then-reinsert in one transaction.
 
-    Returns the number of parent chunks stored. Re-running for the same
-    document_id does not duplicate rows.
+    Embeddings must be pre-computed (via :meth:`EmbeddingResult.embed_many` off
+    the event loop) and passed in ``embeddings``; no synchronous embedding happens
+    inside the transaction. Returns the number of child chunks stored.
+    Re-running for the same document_id does not duplicate rows.
     """
     await conn.execute(
         DELETE_PARENTS_BY_DOCUMENT, {"document_id": str(document_id)}
     )
-    parent_count = 0
+    chunk_count = 0
     for parent in chunk_document(text, config):
         parent_id = await store_parent(
             conn,
@@ -90,7 +93,10 @@ async def store_document(
             parent.char_end,
         )
         for child in parent.children:
-            embedding = embedder.embed(child.content)
+            if embeddings is not None:
+                embedding = embeddings[child.content]
+            else:
+                embedding = embedder.embed(child.content)  # type: ignore[union-attr]
             await store_chunk(
                 conn,
                 parent_id,
@@ -100,5 +106,5 @@ async def store_document(
                 child.char_start,
                 child.char_end,
             )
-        parent_count += 1
-    return parent_count
+            chunk_count += 1
+    return chunk_count
