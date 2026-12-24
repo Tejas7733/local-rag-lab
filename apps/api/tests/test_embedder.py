@@ -4,13 +4,13 @@ from app.services.embedder import EmbeddingResult, FakeEmbedder, load_embedder_r
 
 def test_load_embedder_role_reads_config():
     model, dim = load_embedder_role()
-    assert model == "qwen3-embedding-0.6b"
+    assert model == "Qwen/Qwen3-Embedding-0.6B"
     assert dim == 1024
 
 
 def test_embedder_defaults_from_config():
     embedder = FakeEmbedder()
-    assert embedder.model == "qwen3-embedding-0.6b"
+    assert embedder.model == "Qwen/Qwen3-Embedding-0.6B"
     assert embedder.dim == 1024
 
 
