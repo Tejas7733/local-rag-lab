@@ -42,9 +42,9 @@ class IngestScanner()  # L35
   async def process_file(self, file_path: Path, job_id: UUID) -> ScanResult  # L190
   async def run_ingestion(self) -> IngestionJob  # L223
 ## apps\api\tests\conftest.py
-async def clean_db_tables()  # L10
-def pytest_configure(config)  # L16
-def event_loop_policy()  # L27
+async def clean_db_tables()  # L16
+def pytest_configure(config)  # L25
+def event_loop_policy()  # L34
 ## apps\api\tests\test_dedupe.py
 def temp_corpus()  # L13
 def scanner(temp_corpus)  # L34

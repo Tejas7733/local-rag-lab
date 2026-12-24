@@ -4,7 +4,6 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-
 from app.db.models import IngestionStage, IngestionStatus
 from app.services.ingest_scanner import IngestScanner
 
@@ -197,5 +196,6 @@ async def test_ingestion_job_failure(scanner):
 def _datetime_now(self):
     from datetime import datetime
     return datetime.now()
+
 
 IngestScanner._datetime_now = _datetime_now

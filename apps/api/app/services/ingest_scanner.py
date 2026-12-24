@@ -1,21 +1,20 @@
 """File scanner and SHA-256 deduplication service (Session 2A)."""
 import hashlib
-import os
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import AsyncGenerator, Optional
 from uuid import UUID
 
 from app.db.models import (
-    Document,
-    IngestionJob,
-    IngestionStage,
-    IngestionStatus,
     GET_DOCUMENT_BY_SHA256,
     INSERT_DOCUMENT,
     INSERT_INGESTION_JOB,
     UPDATE_INGESTION_JOB,
+    Document,
+    IngestionJob,
+    IngestionStage,
+    IngestionStatus,
 )
 from app.db.session import db
 
@@ -41,17 +40,16 @@ class IngestScanner:
     async def compute_sha256(self, file_path: Path) -> str:
         """Compute SHA-256 hash of a file."""
         sha256 = hashlib.sha256()
-        async with db.connection() as conn:
-            # Read in chunks to handle large files
-            with file_path.open("rb") as f:
-                for chunk in iter(lambda: f.read(8192), b""):
-                    sha256.update(chunk)
+        # Read in chunks to handle large files
+        with file_path.open("rb") as f:
+            for chunk in iter(lambda: f.read(8192), b""):
+                sha256.update(chunk)
         return sha256.hexdigest()
 
     async def get_file_info(self, file_path: Path) -> tuple[int, datetime]:
         """Get file size and modification time."""
         stat = file_path.stat()
-        return stat.st_size, datetime.fromtimestamp(stat.st_mtime, tz=None)
+        return stat.st_size, datetime.fromtimestamp(stat.st_mtime, tz=UTC)
 
     async def upsert_document(self, scan_result: ScanResult) -> tuple[Document, bool]:
         """Insert or update document by SHA-256, return document and is_new flag."""
@@ -121,13 +119,13 @@ class IngestScanner:
     async def update_ingestion_job(
         self,
         job_id: UUID,
-        stage: Optional[IngestionStage] = None,
-        status: Optional[IngestionStatus] = None,
-        error_message: Optional[str] = None,
-        files_processed: Optional[int] = None,
-        files_deduped: Optional[int] = None,
-        chunks_created: Optional[int] = None,
-        completed_at: Optional[datetime] = None,
+        stage: IngestionStage | None = None,
+        status: IngestionStatus | None = None,
+        error_message: str | None = None,
+        files_processed: int | None = None,
+        files_deduped: int | None = None,
+        chunks_created: int | None = None,
+        completed_at: datetime | None = None,
     ) -> IngestionJob:
         """Update ingestion job fields."""
         # Get current values first
@@ -144,7 +142,9 @@ class IngestScanner:
                     "files_processed": files_processed if files_processed is not None else current.files_processed,
                     "files_deduped": files_deduped if files_deduped is not None else current.files_deduped,
                     "chunks_created": chunks_created if chunks_created is not None else current.chunks_created,
-                    "completed_at": completed_at,
+                    "completed_at": (
+                        completed_at if completed_at is not None else current.completed_at
+                    ),
                 },
             )
 
@@ -211,13 +211,6 @@ class IngestScanner:
         scan_result.is_new = is_new
         scan_result.document_id = document.id
 
-        # Update job counters
-        await self.update_ingestion_job(
-            job_id,
-            files_processed=1,
-            files_deduped=0 if is_new else 1,
-        )
-
         return scan_result
 
     async def run_ingestion(self) -> IngestionJob:
@@ -250,7 +243,7 @@ class IngestScanner:
                 job.id,
                 stage=IngestionStage.COMPLETED,
                 status=IngestionStatus.COMPLETED,
-                completed_at=datetime.now(),
+                completed_at=datetime.now(UTC),
             )
 
         except Exception as e:
@@ -259,7 +252,7 @@ class IngestScanner:
                 stage=IngestionStage.FAILED,
                 status=IngestionStatus.FAILED,
                 error_message=str(e),
-                completed_at=datetime.now(),
+                completed_at=datetime.now(UTC),
             )
             raise
 

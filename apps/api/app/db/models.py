@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Optional
 from uuid import UUID
 
 
@@ -58,12 +57,12 @@ class Chunk:
     id: UUID
     parent_id: UUID
     content: str
-    embedding: Optional[list[float]]  # VECTOR(1024)
+    embedding: list[float] | None  # VECTOR(1024)
     token_count: int
     char_start: int
     char_end: int
-    embedding_model: Optional[str]
-    embedding_dim: Optional[int]
+    embedding_model: str | None
+    embedding_dim: int | None
     created_at: datetime
 
 
@@ -74,13 +73,13 @@ class IngestionJob:
     id: UUID
     stage: IngestionStage
     status: IngestionStatus
-    error_message: Optional[str]
+    error_message: str | None
     files_total: int
     files_processed: int
     files_deduped: int
     chunks_created: int
     started_at: datetime
-    completed_at: Optional[datetime]
+    completed_at: datetime | None
 
 
 # ============================================================
