@@ -64,7 +64,7 @@ async def test_upsert_document_new(scanner):
         document_id=UUID(int=0),
     )
 
-    document = await scanner.upsert_document(scan_result)
+    document, _ = await scanner.upsert_document(scan_result)
 
     assert document.id is not None
     assert document.path == "doc1.txt"
@@ -91,9 +91,9 @@ async def test_upsert_document_dedupe(scanner):
     )
 
     # First insert
-    doc1 = await scanner.upsert_document(scan_result)
+    doc1, _ = await scanner.upsert_document(scan_result)
     # Second insert (same SHA-256)
-    doc2 = await scanner.upsert_document(scan_result)
+    doc2, _ = await scanner.upsert_document(scan_result)
 
     # Should be same document
     assert doc1.id == doc2.id

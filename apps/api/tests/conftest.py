@@ -3,6 +3,14 @@ import asyncio
 import sys
 
 import pytest
+from app.db.session import db
+
+
+@pytest.fixture(autouse=True)
+async def clean_db_tables():
+    """Truncate tables written by tests so state doesn't leak between runs."""
+    async with db.transaction() as conn:
+        await conn.execute("TRUNCATE TABLE documents, ingestion_jobs CASCADE")
 
 
 def pytest_configure(config):
