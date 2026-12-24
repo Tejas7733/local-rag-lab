@@ -65,4 +65,5 @@ evals/results/
 # Temporary files
 tmp/
 temp/
-*.tmp
+*.tmp.checkpoint.md
+.checkpoint.md
