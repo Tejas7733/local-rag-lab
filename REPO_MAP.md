@@ -60,6 +60,14 @@ class IngestScanner()  # L34
   async def count_files(self) -> int  # L183
   async def process_file(self, file_path: Path, job_id: UUID) -> ScanResult  # L190
   async def run_ingestion(self) -> IngestionJob  # L216
+## apps\api\app\services\real_embedder.py
+class RealEmbeddingResult()  # L20
+def load_embedder_role(config_path: Path) -> tuple[str, int, str]  # L28
+class RealEmbedder()  # L42
+  def __init__(self, model: str | None, dim: int | None, device: str) -> None  # L45
+  def model_obj(self) -> SentenceTransformer  # L58
+  def embed(self, text: str) -> RealEmbeddingResult  # L70
+  def embed_many(self, texts: list[str]) -> list[RealEmbeddingResult]  # L79
 ## apps\api\app\services\storage.py
 async def store_parent(conn, document_id, content: str, token_count: int, char_start: int, char_end: int)  # L16
 async def store_chunk(conn, parent_id, content: str, embedding: EmbeddingResult, token_count: int, char_start: int, char_end: int)  # L39
@@ -108,6 +116,9 @@ def test_embed_many()  # L47
 async def test_health_check() -> None  # L10
 async def test_readiness_check_without_db() -> None  # L23
 async def test_detailed_health_check_without_db() -> None  # L41
+## apps\api\tests\test_real_embedder.py
+def test_load_embedder_role_matches_schema()  # L5
+def test_real_embed_1024_dims()  # L12
 ## apps\api\tests\test_storage.py
 async def test_store_parent_and_chunk_with_embedding()  # L13
 async def test_chunk_fts_searchable()  # L64
