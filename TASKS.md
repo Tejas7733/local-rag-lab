@@ -46,3 +46,10 @@ Single source of truth for tasks. Agents (OpenCode+Qwen locally, Muse as reviewe
 - Retrieval changes require eval results on the golden set.
 - Small PRs, one task per PR, tests for new logic.
 - Never commit secrets, API keys, or private documents.
+
+## CURRENT: Session 2A — Issue #4
+Branch: task/2a-data-model-dedupe
+Bug: create_ingestion_job INSERT not committed before get_ingestion_job
+Files: ingest_scanner.py, session.py, test_dedupe.py
+Done: tests green, Ruff clean, draft PR Refs #4, gh comment
+Next: 2B worker loop
