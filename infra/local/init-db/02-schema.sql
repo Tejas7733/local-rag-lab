@@ -60,15 +60,23 @@ CREATE INDEX IF NOT EXISTS idx_chunks_content_fts ON chunks USING GIN (to_tsvect
 -- ============================================================
 -- ingestion_jobs: job tracking with stage + error fields
 -- ============================================================
-CREATE TYPE ingestion_stage AS ENUM (
-    'scanning',
-    'hashing',
-    'parsing',
-    'chunking',
-    'embedding',
-    'completed',
-    'failed'
-);
+-- Idempotent: CREATE TYPE has no IF NOT EXISTS, so guard it for re-apply
+-- to an existing volume (scripts/apply_schema.py).
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ingestion_stage') THEN
+        CREATE TYPE ingestion_stage AS ENUM (
+            'scanning',
+            'hashing',
+            'parsing',
+            'chunking',
+            'embedding',
+            'completed',
+            'failed'
+        );
+    END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS ingestion_jobs (
     id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
