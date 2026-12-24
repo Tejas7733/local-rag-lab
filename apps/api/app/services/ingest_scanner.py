@@ -187,6 +187,17 @@ class IngestScanner:
             count += 1
         return count
 
+    async def count_chunks_for_document(self, document_id: UUID) -> int:
+        """Return number of child chunks already stored for a document."""
+        async with db.connection() as conn:
+            result = await conn.execute(
+                "SELECT count(*) FROM chunks "
+                "WHERE parent_id IN (SELECT id FROM parents WHERE document_id = %s)",
+                (str(document_id),),
+            )
+            row = await result.fetchone()
+            return int(row[0])
+
     async def process_file(self, file_path: Path, job_id: UUID) -> ScanResult:
         """Process a single file: hash, dedupe, update job."""
         sha256 = await self.compute_sha256(file_path)

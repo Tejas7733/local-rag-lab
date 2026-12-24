@@ -1,7 +1,12 @@
 """Application configuration using Pydantic Settings."""
 
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Anchor model config to repo root so tests pass regardless of CWD.
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 class Settings(BaseSettings):
@@ -35,7 +40,7 @@ class Settings(BaseSettings):
 
     # Model configuration (roles resolved from config/models.yaml)
     models_config_path: str = Field(
-        default="config/models.yaml",
+        default=str(_REPO_ROOT / "config" / "models.yaml"),
         description="Path to model roles configuration",
     )
 

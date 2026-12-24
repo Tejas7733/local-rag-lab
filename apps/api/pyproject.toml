@@ -11,6 +11,9 @@ dependencies = [
     "psycopg[pool,binary]>=3.1.0",
     "pgvector>=0.2.0",
     "python-dotenv>=1.0.0",
+    "pypdf>=4.0.0",
+    "torch>=2.16.0",
+    "sentence-transformers>=6.3.0",
 ]
 
 [project.optional-dependencies]

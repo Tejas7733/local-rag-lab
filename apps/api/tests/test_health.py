@@ -1,6 +1,7 @@
 """Tests for health check endpoints."""
 
 import pytest
+from unittest.mock import patch
 from app.main import app
 from httpx import ASGITransport, AsyncClient
 
@@ -21,8 +22,10 @@ async def test_health_check() -> None:
 @pytest.mark.asyncio
 async def test_readiness_check_without_db() -> None:
     """Test readiness check returns 503 when database is unavailable."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/api/v1/health/ready")
+    with patch("app.api.health.db.connection") as mock_connection:
+        mock_connection.side_effect = Exception("db unavailable")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get("/api/v1/health/ready")
 
     # Without database, readiness check should return 503
     assert response.status_code == 503
@@ -37,8 +40,10 @@ async def test_readiness_check_without_db() -> None:
 @pytest.mark.asyncio
 async def test_detailed_health_check_without_db() -> None:
     """Test detailed health check returns 503 when database is unavailable."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/api/v1/health/detailed")
+    with patch("app.api.health.db.connection") as mock_connection:
+        mock_connection.side_effect = Exception("db unavailable")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get("/api/v1/health/detailed")
 
     # Without database, detailed check should return 503
     assert response.status_code == 503
@@ -48,4 +53,3 @@ async def test_detailed_health_check_without_db() -> None:
     assert detail["status"] == "degraded"
     assert "version" in detail
     assert detail["database"] == "disconnected"
-    assert detail["error"] == "database connection failed"

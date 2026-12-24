@@ -127,6 +127,25 @@ GET_INGESTION_JOB = """
     WHERE id = %s;
 """
 
+INSERT_PARENT = """
+    INSERT INTO parents (document_id, content, token_count, char_start, char_end)
+    VALUES (%(document_id)s, %(content)s, %(token_count)s, %(char_start)s, %(char_end)s)
+    RETURNING id;
+"""
+
+INSERT_CHUNK = """
+    INSERT INTO chunks (parent_id, content, embedding, token_count, char_start, char_end,
+                        embedding_model, embedding_dim)
+    VALUES (%(parent_id)s, %(content)s, %(embedding)s::vector, %(token_count)s,
+            %(char_start)s, %(char_end)s, %(embedding_model)s, %(embedding_dim)s)
+    RETURNING id;
+"""
+
+DELETE_PARENTS_BY_DOCUMENT = """
+    DELETE FROM parents
+    WHERE document_id = %(document_id)s;
+"""
+
 LIST_INGESTION_JOBS = """
     SELECT id, stage, status, error_message, files_total, files_processed,
            files_deduped, chunks_created, started_at, completed_at

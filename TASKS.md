@@ -47,9 +47,9 @@ Single source of truth for tasks. Agents (OpenCode+Qwen locally, Muse as reviewe
 - Small PRs, one task per PR, tests for new logic.
 - Never commit secrets, API keys, or private documents.
 
-## CURRENT: Session 2A — Issue #4
-Branch: task/2a-data-model-dedupe
-Bug: create_ingestion_job INSERT not committed before get_ingestion_job
-Files: ingest_scanner.py, session.py, test_dedupe.py
-Done: tests green, Ruff clean, draft PR Refs #4, gh comment
-Next: 2B worker loop
+## CURRENT: Session 2B — Issue #6
+Branch: task/6-2b-worker-chunking-embeddings
+Bug: worker loop claim one job, parse→chunk→embed→store, fail-continue, empty queue exit
+Files: ingest_worker.py, storage.py, ingest_scanner.py, test_ingest_worker.py, config.py, test_embedder.py
+Done: tests green, Ruff clean, pushed task/6-2b-worker-chunking-embeddings
+Next: 2C retrieval
