@@ -27,6 +27,14 @@ class Database()  # L11
 ## apps\api\app\main.py
 async def lifespan(app: FastAPI)  # L14
 def create_app() -> FastAPI  # L23
+## apps\api\app\services\chunker.py
+class ChunkConfig()  # L10
+  def __post_init__(self) -> None  # L18
+class ChildChunk()  # L30
+class ParentChunk()  # L40
+def _count_tokens(text: str) -> int  # L50
+def _windows(text: str, size: int, overlap: int)  # L55
+def chunk_document(text: str, config: ChunkConfig) -> list[ParentChunk]  # L67
 ## apps\api\app\services\document_parser.py
 class DocumentParseError(Exception)  # L12
 def parse_document(file_path: Path) -> str  # L16
@@ -48,6 +56,17 @@ class IngestScanner()  # L34
 async def clean_db_tables()  # L16
 def pytest_configure(config)  # L25
 def event_loop_policy()  # L34
+## apps\api\tests\test_chunker.py
+def _long_text() -> str  # L5
+def test_deterministic()  # L9
+def test_empty_text_returns_none()  # L15
+def test_parent_char_bounds()  # L19
+def test_parent_overlap()  # L30
+def test_child_char_bounds_within_parent()  # L42
+def test_child_overlap()  # L54
+def test_token_count_deterministic()  # L67
+def test_invalid_config_raises()  # L77
+def test_child_chunk_and_parent_chunk_types()  # L93
 ## apps\api\tests\test_dedupe.py
 def temp_corpus()  # L12
 def scanner(temp_corpus)  # L33
