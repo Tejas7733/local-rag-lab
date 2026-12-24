@@ -2,12 +2,11 @@
 import uuid
 
 import pytest
-from app.db.models import (
-    INSERT_DOCUMENT,
-)
+from app.db.models import INSERT_DOCUMENT
 from app.db.session import db
+from app.services.chunker import ChunkConfig
 from app.services.embedder import FakeEmbedder
-from app.services.storage import store_chunk, store_parent
+from app.services.storage import store_chunk, store_document, store_parent
 
 
 @pytest.mark.asyncio
@@ -102,3 +101,42 @@ async def test_chunk_fts_searchable():
         row = await conn.execute(fts_sql)
         found = await row.fetchone()
     assert found is not None
+
+
+@pytest.mark.asyncio
+async def test_store_twice_no_duplication():
+    """Storing the same document twice must not duplicate parents/chunks."""
+    embedder = FakeEmbedder(model="fake-model", dim=1024)
+    config = ChunkConfig(parent_size=1000, parent_overlap=200, child_size=200, child_overlap=40)
+    text = "the quick brown fox jumps over the lazy dog. " * 20
+
+    async def counts(conn):
+        p = await conn.execute("SELECT count(*) FROM parents")
+        parent_count = (await p.fetchone())[0]
+        c = await conn.execute("SELECT count(*) FROM chunks")
+        chunk_count = (await c.fetchone())[0]
+        return parent_count, chunk_count
+
+    async with db.transaction() as conn:
+        doc = await conn.execute(
+            INSERT_DOCUMENT,
+            {
+                "path": "doc3.txt",
+                "sha256": "ef" * 32,
+                "size_bytes": 10,
+                "modified_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+        doc_id = (await doc.fetchone())[0]
+
+        # First store
+        n1 = await store_document(conn, doc_id, text, config, embedder)
+        p1, c1 = await counts(conn)
+        assert n1 == p1
+
+        # Second store — counts must be unchanged
+        n2 = await store_document(conn, doc_id, text, config, embedder)
+        p2, c2 = await counts(conn)
+        assert n2 == n1
+        assert p2 == p1
+        assert c2 == c1

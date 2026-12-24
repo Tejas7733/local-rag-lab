@@ -141,6 +141,11 @@ INSERT_CHUNK = """
     RETURNING id;
 """
 
+DELETE_PARENTS_BY_DOCUMENT = """
+    DELETE FROM parents
+    WHERE document_id = %(document_id)s;
+"""
+
 LIST_INGESTION_JOBS = """
     SELECT id, stage, status, error_message, files_total, files_processed,
            files_deduped, chunks_created, started_at, completed_at

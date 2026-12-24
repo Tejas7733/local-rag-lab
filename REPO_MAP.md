@@ -61,8 +61,9 @@ class IngestScanner()  # L34
   async def process_file(self, file_path: Path, job_id: UUID) -> ScanResult  # L190
   async def run_ingestion(self) -> IngestionJob  # L216
 ## apps\api\app\services\storage.py
-async def store_parent(conn, document_id, content: str, token_count: int, char_start: int, char_end: int)  # L11
-async def store_chunk(conn, parent_id, content: str, embedding: EmbeddingResult, token_count: int, char_start: int, char_end: int)  # L34
+async def store_parent(conn, document_id, content: str, token_count: int, char_start: int, char_end: int)  # L16
+async def store_chunk(conn, parent_id, content: str, embedding: EmbeddingResult, token_count: int, char_start: int, char_end: int)  # L39
+async def store_document(conn, document_id, text: str, config: ChunkConfig, embedder) -> int  # L67
 ## apps\api\tests\conftest.py
 async def clean_db_tables()  # L16
 def pytest_configure(config)  # L25
@@ -108,8 +109,9 @@ async def test_health_check() -> None  # L10
 async def test_readiness_check_without_db() -> None  # L23
 async def test_detailed_health_check_without_db() -> None  # L41
 ## apps\api\tests\test_storage.py
-async def test_store_parent_and_chunk_with_embedding()  # L14
-async def test_chunk_fts_searchable()  # L65
+async def test_store_parent_and_chunk_with_embedding()  # L13
+async def test_chunk_fts_searchable()  # L64
+async def test_store_twice_no_duplication()  # L107
 ## scripts\apply_schema.py
 def run_psql(args: list[str], stdin: bytes | None) -> str  # L26
 def main() -> None  # L33

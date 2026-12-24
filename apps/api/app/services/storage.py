@@ -3,8 +3,13 @@
 Inserts parent and chunk rows into `raglab_test`. Each chunk stores its
 embedding vector, embedding model name, and embedding dimension. Full-text
 search is maintained automatically by the GIN indexes on `to_tsvector(content)`.
+
+Storing the same document twice does not duplicate parents/chunks:
+`store_document` deletes existing parents (cascade removes chunks) for the
+document and reinserts them, all within the caller's transaction.
 """
-from app.db.models import INSERT_CHUNK, INSERT_PARENT
+from app.db.models import DELETE_PARENTS_BY_DOCUMENT, INSERT_CHUNK, INSERT_PARENT
+from app.services.chunker import ChunkConfig, chunk_document
 from app.services.embedder import EmbeddingResult
 
 
@@ -57,3 +62,43 @@ async def store_chunk(
     )
     row = await result.fetchone()
     return row[0]
+
+
+async def store_document(
+    conn,
+    document_id,
+    text: str,
+    config: ChunkConfig,
+    embedder,
+) -> int:
+    """Store parents + chunks for a document, delete-then-reinsert in one transaction.
+
+    Returns the number of parent chunks stored. Re-running for the same
+    document_id does not duplicate rows.
+    """
+    await conn.execute(
+        DELETE_PARENTS_BY_DOCUMENT, {"document_id": str(document_id)}
+    )
+    parent_count = 0
+    for parent in chunk_document(text, config):
+        parent_id = await store_parent(
+            conn,
+            document_id,
+            parent.content,
+            parent.token_count,
+            parent.char_start,
+            parent.char_end,
+        )
+        for child in parent.children:
+            embedding = embedder.embed(child.content)
+            await store_chunk(
+                conn,
+                parent_id,
+                child.content,
+                embedding,
+                child.token_count,
+                child.char_start,
+                child.char_end,
+            )
+        parent_count += 1
+    return parent_count
