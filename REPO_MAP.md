@@ -27,6 +27,9 @@ class Database()  # L11
 ## apps\api\app\main.py
 async def lifespan(app: FastAPI)  # L14
 def create_app() -> FastAPI  # L23
+## apps\api\app\services\document_parser.py
+class DocumentParseError(Exception)  # L12
+def parse_document(file_path: Path) -> str  # L16
 ## apps\api\app\services\ingest_scanner.py
 class ScanResult()  # L23
 class IngestScanner()  # L34
@@ -55,10 +58,20 @@ async def test_full_ingestion_deduplication(scanner)  # L103
 async def test_ingestion_job_tracking(scanner)  # L139
 async def test_ingestion_job_failure(scanner)  # L179
 def _datetime_now(self)  # L196
+## apps\api\tests\test_document_parser.py
+def corpus()  # L11
+def test_parse_txt(corpus)  # L19
+def test_parse_md(corpus)  # L23
+def test_parse_pdf_round_trip(tmp_path)  # L28
+def test_parse_corrupt_raises_no_crash(tmp_path)  # L37
+def test_parse_unsupported_raises(tmp_path)  # L44
 ## apps\api\tests\test_health.py
-async def test_health_check() -> None  # L9
-async def test_readiness_check_without_db() -> None  # L22
-async def test_detailed_health_check_without_db() -> None  # L38
+async def test_health_check() -> None  # L10
+async def test_readiness_check_without_db() -> None  # L23
+async def test_detailed_health_check_without_db() -> None  # L41
+## scripts\apply_schema.py
+def run_psql(args: list[str], stdin: bytes | None) -> str  # L26
+def main() -> None  # L33
 ## scripts\repo_map.py
 def sig(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str  # L17
 def map_file(path: Path, root: Path) -> list[str]  # L33
