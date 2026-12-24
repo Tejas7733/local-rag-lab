@@ -44,3 +44,10 @@ Tejas's whole typing per task should be about three short lines: implement the i
 - Acceptance criteria in the issue are met, tests pass, lint clean.
 - PR description: what changed, why, how verified, eval results if retrieval/prompt touched.
 - No secrets, API keys, or private documents committed. `.env` stays local; `.env.example` holds names only.
+
+## Context discipline (32K local model)
+- Read only files named in issue/TASKS. Max 3 reads before first test run.
+- Run failing test first, then read code.
+- Report max 10 lines, no code dumps.
+- Context 50% = checkpoint comment on issue, stop, new session.
+- Never rely on compaction.
