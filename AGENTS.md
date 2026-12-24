@@ -1,53 +1,47 @@
-# AGENTS.md — instructions for coding agents
+# AGENTS.md — local-rag-lab (slim, replaces old file)
+Tejas supervises, Bhai plans/reviews, OpenCode executes. One task per PR.
 
-You are implementing tasks for the Local RAG Lab. Tejas supervises; Muse plans and reviews.
+## Start every session
+1. Read `.checkpoint.md` + `REPO_MAP.md`. Do NOT read README.md.
+2. Task = GitHub issue (executable spec: files+lines, exact command, acceptance).
+   Unclear/missing acceptance: comment on issue, stop. Bhai fixes the spec.
+3. CURRENT only: `grep -A 8 "^## CURRENT" TASKS.md`. Never whole TASKS.md.
+4. Branch `task/<issue>-<slug>`, push early, draft PR `Closes #<issue>`.
 
-## Before you start
-1. Read `TASKS.md` (board + workflow) and the GitHub issue for your task.
-2. Read `README.md` for architecture and stack.
-3. Work on branch `task/<issue-number>-<slug>`. One task per PR.
-
-## Handoff workflow (no copy-paste)
-GitHub is the shared memory between Tejas, the implementing agent, and Muse the reviewer. Nobody pastes code, diffs, or long agent reports into chat.
-
-1. **Task spec = GitHub Issue.** Read the issue yourself; do not ask Tejas to paste it. If acceptance criteria are missing or contradictory, comment on the issue and stop.
-2. **Branch early, push early.** Create `task/<issue-number>-<slug>`, make the first small commit, push it, and open a **draft PR** linked with `Closes #<issue-number>`. Keep pushing to the same branch as you work; the PR updates itself.
-3. **PR description is your report.** Use the PR template: what changed, why, exact verification commands and their real results, eval results if retrieval/prompts changed, blockers, reviewer notes. Never claim a check you did not run; if a tool is missing or broken, say so in Blockers instead of faking verification.
-4. **Review happens on the PR.** Muse reads the diff on GitHub and leaves review comments on the exact lines. Tejas will tell you only: "Fix the review comments on PR #N and push."
-5. **Fixing review comments:** read every unresolved comment on the PR, fix them on the same branch, push, and reply on each comment with what changed. Do not open a second PR for fixes.
-6. **Tejas merges.** Never merge your own PR, never push directly to `main`, and never force-push a branch that is under review without saying so on the PR.
-7. **Unpushed work does not exist for the reviewer.** If it is not pushed, Muse cannot see it. Push = handoff.
-
-Tejas's whole typing per task should be about three short lines: implement the issue, ask Muse to review the PR, ask the agent to fix the comments.
+## Context discipline (32K local model, compaction OFF)
+- Test first, then code. Grep before read. Max 3 reads, named files/lines only.
+- Tool diet: `| tail -30`, `sed -n '80,120p'`, `git diff --stat` first.
+- One bug / one file / one session. Prompt from Bhai is the scope; no exploration.
+- Stop at 40% context or 2 failures: checkpoint on issue (done/remains/next/sha).
+- Report max 10 lines, real command results only. Reasoning low if mechanical.
+- Subagents: parallel independent only, max 3 files, return max 10 lines.
 
 ## Project rules
-- Local-first, zero recurring cost. Free/local models by default; no paid API calls.
-- Private documents and their contents never leave the machine. No cloud fallback for private data.
-- Models are swappable: code uses roles (`generator`, `embedder`, `reranker`, `judge`) resolved from `config/models.yaml` profiles (`local`/`hybrid`/`nvidia`/`gcp`). Never hardcode a model name or provider URL in application code.
-- Deterministic retrieval pipeline first; LLM mainly for synthesis. Keep ADK layer thin.
-- Citations use [C1]-style IDs mapped and validated in code. Abstain when retrieval confidence is low.
-- Changing the embedder means re-indexing: store embedding model/dims/version with every chunk.
-- Retrieval or prompt changes must include golden-set eval results (Langfuse) in the PR description.
+- Local-first, zero recurring cost, free/local models, no paid APIs.
+- Private docs never leave the machine. No cloud fallback for private data.
+- Models by role (`generator/embedder/reranker/judge`) from `config/models.yaml`.
+  Never hardcode model name/provider URL in app code.
+- Deterministic retrieval first, LLM for synthesis, ADK layer thin.
+- Citations `[C1]` mapped/validated in code. Abstain on low confidence.
+- Embedder change = re-index; store model/dims/version per chunk.
+- Retrieval/prompt changes: golden-set eval (Langfuse) results in PR.
 
-## Stack
-- Backend: Python 3.12+, FastAPI, Pydantic, uv for dependencies, Ruff for lint/format.
-- Frontend: React + TypeScript, ESLint + Prettier.
-- Data: PostgreSQL + pgvector (Docker Compose locally).
-- Local models: Qwen4-35B-A3B Compact via Strata (OpenAI-compatible, http://127.0.0.1:8080/v1), Qwen3-Embedding-0.6B (CPU), bge-reranker-v2-m3 (CPU).
+## Stack / repo shape
+- Python 3.12+, FastAPI, Pydantic, uv, Ruff. React+TS frontend.
+- Postgres+pgvector, Docker Compose, DB on 127.0.0.1 only, official images.
+- Local: Qwen4-35B-A3B via Strata 127.0.0.1:8080, embedding/reranker CPU.
+- `apps/web` UI · `apps/api` API · `apps/worker` ingestion ·
+  `packages/shared` · `infra/local` · `infra/gcp` · `evals` · `docs`
 
-## Repo shape
-- `apps/web` React UI · `apps/api` FastAPI + ADK layer · `apps/worker` ingestion
-- `packages/shared` shared schemas · `infra/local` Docker Compose · `infra/gcp` future GCP skeleton
-- `evals` golden set + experiments · `docs` architecture/privacy/cost/migration notes
+## Commands
+- Preflight: `powershell -ExecutionPolicy Bypass -File scripts\preflight.ps1`
+- Tests: `uv run pytest <path> -q --tb=short 2>&1 | tail -30`
+- Lint: `uv run ruff check apps/api` · Map: `python scripts/repo_map.py`
+- Docker: `docker compose -f infra/local/docker-compose.yml up -d` / `down` (never `-v`)
 
 ## Done means
-- Acceptance criteria in the issue are met, tests pass, lint clean.
-- PR description: what changed, why, how verified, eval results if retrieval/prompt touched.
-- No secrets, API keys, or private documents committed. `.env` stays local; `.env.example` holds names only.
-
-## Context discipline (32K local model)
-- Read only files named in issue/TASKS. Max 3 reads before first test run.
-- Run failing test first, then read code.
-- Report max 10 lines, no code dumps.
-- Context 50% = checkpoint comment on issue, stop, new session.
-- Never rely on compaction.
+- Acceptance met, tests pass, Ruff clean, exact commands+results in PR body.
+- Review on PR lines; fix on same branch, reply per comment, no second PR.
+- Tejas merges. Never merge own PR, push main, or force-push under review silently.
+- No secrets/keys/private docs committed. `.env` local, `.env.example` names only.
+- Unpushed work does not exist for the reviewer. Push = handoff.
