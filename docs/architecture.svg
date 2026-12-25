@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1200" height="640" fill="#0f172a"/>
+<text x="48" y="56" fill="#f8fafc" font-size="32" font-weight="700">Local-First RAG Lab</text>
+<text x="48" y="88" fill="#94a3b8" font-size="17">System design · ingestion pipeline built · retrieval and chat next</text>
+<circle cx="900" cy="52" r="7" fill="#22c55e"/><text x="916" y="58" fill="#e2e8f0" font-size="15">Built</text>
+<circle cx="990" cy="52" r="7" fill="#f59e0b"/><text x="1006" y="58" fill="#e2e8f0" font-size="15">Planned</text>
+<text x="48" y="132" fill="#38bdf8" font-size="16" font-weight="700">1 · INGESTION — make documents searchable</text>
+<g font-size="16">
+<g><rect x="48" y="152" width="170" height="96" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/><text x="68" y="188" fill="#fff" font-weight="700">📁 Corpus</text><text x="68" y="216" fill="#cbd5e1" font-size="14">25 documents</text><text x="68" y="236" fill="#cbd5e1" font-size="14">Markdown · text · PDF</text></g>
+<text x="228" y="206" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="262" y="152" width="170" height="96" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/><text x="282" y="188" fill="#fff" font-weight="700">🔎 Scanner</text><text x="282" y="216" fill="#cbd5e1" font-size="14">SHA-256 hashing</text><text x="282" y="236" fill="#cbd5e1" font-size="14">Duplicate detection</text></g>
+<text x="442" y="206" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="476" y="152" width="170" height="96" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/><text x="496" y="188" fill="#fff" font-weight="700">📋 Job queue</text><text x="496" y="216" fill="#cbd5e1" font-size="14">ingestion_jobs</text><text x="496" y="236" fill="#cbd5e1" font-size="14">Stage and error state</text></g>
+<text x="656" y="206" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="690" y="152" width="210" height="96" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/><text x="710" y="188" fill="#fff" font-weight="700">⚙️ Ingestion worker</text><text x="710" y="216" fill="#cbd5e1" font-size="14">Parse → parent/child chunk</text><text x="710" y="236" fill="#cbd5e1" font-size="14">Qwen3 embeddings, 1024-dim</text></g>
+<text x="910" y="206" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="944" y="152" width="208" height="96" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/><text x="964" y="188" fill="#fff" font-weight="700">🗄️ PostgreSQL</text><text x="964" y="216" fill="#cbd5e1" font-size="14">pgvector + full-text search</text><text x="964" y="236" fill="#cbd5e1" font-size="14">Docker · localhost only</text></g>
+</g>
+<text x="48" y="302" fill="#38bdf8" font-size="16" font-weight="700">2 · QUERY — answer with sources, or abstain</text>
+<g font-size="16">
+<g><rect x="48" y="322" width="190" height="96" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/><text x="68" y="358" fill="#fff" font-weight="700">👤 React UI</text><text x="68" y="386" fill="#cbd5e1" font-size="14">Ask a question</text><text x="68" y="406" fill="#cbd5e1" font-size="14">See cited sources</text></g>
+<text x="248" y="376" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="282" y="322" width="240" height="96" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/><text x="302" y="358" fill="#fff" font-weight="700">🎯 Hybrid retrieval</text><text x="302" y="386" fill="#cbd5e1" font-size="14">Vector + keyword search</text><text x="302" y="406" fill="#cbd5e1" font-size="14">Fusion and reranking</text></g>
+<text x="532" y="376" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="566" y="322" width="240" height="96" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/><text x="586" y="358" fill="#fff" font-weight="700">💬 Chat API</text><text x="586" y="386" fill="#cbd5e1" font-size="14">FastAPI · grounded answer</text><text x="586" y="406" fill="#cbd5e1" font-size="14">Citations · abstention</text></g>
+<text x="816" y="376" fill="#94a3b8" font-size="26">→</text>
+<g><rect x="850" y="322" width="302" height="96" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/><text x="870" y="358" fill="#fff" font-weight="700">📊 Evaluation and scale-out</text><text x="870" y="386" fill="#cbd5e1" font-size="14">Langfuse · golden question set</text><text x="870" y="406" fill="#cbd5e1" font-size="14">GCP adapters when scale is needed</text></g>
+</g>
+<rect x="48" y="462" width="1104" height="118" rx="16" fill="#111827" stroke="#334155"/>
+<text x="72" y="500" fill="#f8fafc" font-size="17" font-weight="700">User flow</text>
+<text x="72" y="532" fill="#cbd5e1" font-size="16">Add documents → scan and deduplicate → parse, chunk and embed → ask a question → retrieve matching chunks →</text>
+<text x="72" y="558" fill="#cbd5e1" font-size="16">receive an answer with sources, or an honest “I don’t know” when the evidence is weak.</text>
+<text x="48" y="618" fill="#94a3b8" font-size="15">Design goals: privacy, zero recurring cost, hybrid retrieval, validated citations and evaluation-driven tuning.</text>
+</svg>
