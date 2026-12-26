@@ -6,7 +6,7 @@ def test_load_embedder_role_matches_schema():
     model, dim, device = load_embedder_role()
     assert model == "Qwen/Qwen3-Embedding-0.6B"
     assert dim == 1024  # must match chunks.embedding VECTOR(1024) in schema
-    assert device == "cpu"
+    assert device == "cuda"
 
 
 def test_real_embed_1024_dims():
