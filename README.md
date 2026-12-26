@@ -11,6 +11,10 @@ A local-first, evaluation-driven Retrieval-Augmented Generation (RAG) system bui
 
 ## Architecture
 
+![Local-First RAG Lab system design](docs/architecture.svg)
+
+Green components are built and merged; amber components are planned. Ingestion is idempotent end to end: re-running the same document creates no duplicate documents or chunks, and a corrupt file fails its own job without stopping the worker.
+
 ```
 React (web UI)
     │
@@ -54,8 +58,8 @@ Swap = config edit + eval gate. A new model becomes default only after beating t
 
 ## Roadmap
 
-- [ ] Day 0: repo + IDE setup, monorepo shape, Docker pgvector, FastAPI health endpoint
-- [ ] Ingestion: document loaders, chunking strategies, embedding pipeline
+- [x] Day 0: repo + IDE setup, monorepo shape, Docker pgvector, FastAPI health endpoint
+- [x] Ingestion: document loaders, chunking strategies, embedding pipeline
 - [ ] Retrieval: hybrid search + RRF, reranking, citation mapping
 - [ ] Generation: grounded answers, abstention thresholds, structured outputs
 - [ ] Evals: golden set, Langfuse tracing, faithfulness/citation/abstention metrics
@@ -65,4 +69,4 @@ Swap = config edit + eval gate. A new model becomes default only after beating t
 
 ## Status
 
-🚧 In active development — Day 0 setup.
+🚧 In active development — ingestion pipeline merged (Session 2B, 40/40 tests); corpus ingestion and hybrid retrieval next.
