@@ -19,7 +19,7 @@ profiles:
       role: "embedder"
       provider: "local"
       model: "Qwen/Qwen3-Embedding-0.6B"
-      device: "cpu"
+      device: "cuda"
       dimensions: 1024
       batch_size: 32
     reranker:
