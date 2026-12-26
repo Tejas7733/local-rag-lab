@@ -12,8 +12,8 @@ class ChunkConfig:
 
     parent_size: int = 1000
     parent_overlap: int = 200
-    child_size: int = 200
-    child_overlap: int = 40
+    child_size: int = 600
+    child_overlap: int = 120
 
     def __post_init__(self) -> None:
         if self.parent_size <= 0:
