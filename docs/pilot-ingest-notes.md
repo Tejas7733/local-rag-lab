@@ -61,3 +61,25 @@ starts / 691 mid-word ends -> 229 / 237) but per-chunk boundary rate is still ~7
 (702/983 vs 229/328), so fixed-character slicing still cuts mid-word (first 600 chunks end
 `quantizatio`, `know`). Markup noise and front-matter are unchanged (`#`, `**`, `/// note`,
 tree code fence; PDF title/authors/abstract/ligatures).
+
+## Issue #11: boundary-aware chunker + cleanup (same 3 pilot docs)
+
+- Chunker: deterministic paragraph -> sentence -> word boundary selection; never cuts
+  mid-word; parent 1000/200 and child 600/120 budgets unchanged; char offsets match text.
+- Parser: markdown cleanup strips anchors `{#...}`, heading markers, link/emphasis markers,
+  directives and code fences while keeping code block contents readable; YAML front-matter
+  and PDF title/author block before `Abstract` are skipped.
+- Cleaned pilot rows first (0/0/0/0), then GPU re-ingest job
+  `e5b7d008-6624-42ed-9846-f1ee96588798`: completed, 350 chunks, wall **51.62s**.
+
+| Document | Parents | Child chunks | Avg tokens/child |
+|---|---:|---:|---:|
+| `pgvector-readme.md` | 47 | 95 | 75.8 |
+| `bigger-applications.md` | 25 | 51 | 74.4 |
+| `rag-paper.pdf` | 96 | 204 | 70.2 |
+
+- Boundary cut rate: **0/0 mid-word starts/ends (0.0%)** vs 600 baseline 229/237 (~70%
+  per-chunk rate). No `{#`, `**`, or link syntax in stored samples; PDF starts at `Abstract`.
+- Dedupe re-ingest job `580bcae8-983b-4149-813e-b6fdcd994c16`: 0.56s, files_deduped=3,
+  chunks_created=0; before/after unchanged documents 5->5, parents 168->168, chunks 350->350.
+- Tests: 46 passed; Ruff clean on touched files.

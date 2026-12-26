@@ -76,9 +76,9 @@ def test_token_count_deterministic():
 
 def test_invalid_config_raises():
     invalid = [
-        dict(parent_size=0, parent_overlap=0),
-        dict(parent_size=10, parent_overlap=10),
-        dict(child_size=5, child_overlap=5),
+        {"parent_size": 0, "parent_overlap": 0},
+        {"parent_size": 10, "parent_overlap": 10},
+        {"child_size": 5, "child_overlap": 5},
     ]
     for kwargs in invalid:
         try:
@@ -96,3 +96,69 @@ def test_child_chunk_and_parent_chunk_types():
     assert parents and isinstance(parents[0], ParentChunk)
     if parents[0].children:
         assert isinstance(parents[0].children[0], ChildChunk)
+
+
+def _prose_fixture() -> str:
+    sentence = "Retrieval combines dense vectors with lexical matching signals. "
+    paragraph = sentence * 8
+    return (paragraph + "\n\n") * 4
+
+
+def _assert_no_mid_word_cuts(text: str, config: ChunkConfig) -> None:
+    parents = chunk_document(text, config)
+    assert parents
+    for parent in parents:
+        assert parent.content == text[parent.char_start : parent.char_end]
+        if parent.char_start > 0:
+            assert text[parent.char_start - 1].isspace() or text[parent.char_start].isspace() or (
+                not (text[parent.char_start - 1].isalnum() and text[parent.char_start].isalnum())
+            )
+        if parent.char_end < len(text):
+            assert not (
+                text[parent.char_end - 1].isalnum() and text[parent.char_end].isalnum()
+            )
+        for child in parent.children:
+            assert child.content == text[child.char_start : child.char_end]
+            assert parent.char_start <= child.char_start
+            assert child.char_end <= parent.char_end
+            if child.char_start > 0:
+                assert not (
+                    text[child.char_start - 1].isalnum()
+                    and text[child.char_start].isalnum()
+                )
+            if child.char_end < len(text):
+                assert not (
+                    text[child.char_end - 1].isalnum() and text[child.char_end].isalnum()
+                )
+
+
+def test_boundary_aware_no_mid_word_cuts():
+    text = _prose_fixture()
+    config = ChunkConfig(parent_size=1000, parent_overlap=200, child_size=600, child_overlap=120)
+    _assert_no_mid_word_cuts(text, config)
+    # Also exercise small budgets where multiple children/parents are created.
+    small = ChunkConfig(parent_size=1000, parent_overlap=200, child_size=200, child_overlap=40)
+    _assert_no_mid_word_cuts(text, small)
+
+
+def test_boundary_aware_prefers_sentence_endings():
+    text = _prose_fixture()
+    config = ChunkConfig(parent_size=500, parent_overlap=100, child_size=200, child_overlap=40)
+    parents = chunk_document(text, config)
+    children = [c for p in parents for c in p.children]
+    assert len(children) > 2
+    for child in children:
+        assert child.content.endswith(".") or len(child.content.strip()) < 40
+
+
+def test_boundary_aware_code_text_word_fallback():
+    text = "alpha_beta_gamma_delta " * 40
+    config = ChunkConfig(parent_size=300, parent_overlap=50, child_size=120, child_overlap=20)
+    parents = chunk_document(text, config)
+    assert parents
+    for parent in parents:
+        assert parent.content == text[parent.char_start : parent.char_end]
+        for child in parent.children:
+            assert child.content == text[child.char_start : child.char_end]
+            assert child.content[0] != " "
+            assert child.content[-1] != " "
