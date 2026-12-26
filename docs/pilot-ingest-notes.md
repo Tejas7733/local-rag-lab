@@ -40,3 +40,24 @@ reported files_deduped=3 and chunks_created=0. Per-doc counts unchanged
   ends `**F`; rag-paper child #0 ends `Mike Lewis†, W` (author list split mid-name).
 - 200-char children lose too much context for retrieval; next step (separate task) should
   evaluate larger child sizes (e.g. 400/600) with overlap or boundary-aware splitting.
+
+## Child 600 test run (same 3 pilot docs)
+
+- Cleaned pilot rows first: pilot documents/parents/chunks/jobs all 0 (pre-existing 2 test
+  documents and 5 test jobs remain).
+- Set `ChunkConfig` child_size=600, child_overlap=120; parent 1000/200 unchanged.
+- Job `e69d5f8c-f08a-45c9-9276-efa40adddf23`: completed, files_processed=3,
+  files_deduped=0, chunks_created=328, wall time **44.87s** on GPU (model load included).
+
+| Document | Parents | Child chunks | Avg tokens/child |
+|---|---:|---:|---:|
+| `pgvector-readme.md` | 53 | 105 | 71.9 |
+| `bigger-applications.md` | 25 | 50 | 80.2 |
+| `rag-paper.pdf` | 87 | 173 | 80.3 |
+
+Comparison with 200 run: 983 -> 328 chunks (-67%), wall 53.11s -> 44.87s, avg tokens
+~26.1-29.2 -> ~71.9-80.3. Mid-word boundary cuts reduced in absolute count (702 mid-word
+starts / 691 mid-word ends -> 229 / 237) but per-chunk boundary rate is still ~70%
+(702/983 vs 229/328), so fixed-character slicing still cuts mid-word (first 600 chunks end
+`quantizatio`, `know`). Markup noise and front-matter are unchanged (`#`, `**`, `/// note`,
+tree code fence; PDF title/authors/abstract/ligatures).
