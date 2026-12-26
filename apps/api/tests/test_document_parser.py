@@ -106,3 +106,86 @@ def test_pdf_front_matter_skipped():
     assert "Author One" not in cleaned
     assert "Body text here." in cleaned
     assert _strip_pdf_front_matter("No front matter here.") == "No front matter here."
+
+
+def test_parse_html_strips_noise_and_keeps_structure(tmp_path):
+    doc = tmp_path / "page.html"
+    doc.write_text(
+        "<!doctype html><html><head><title>Title Noise</title>"
+        "<style>.noise { color: red; }</style>"
+        "<script>window.noise = 'head script noise';</script></head>"
+        "<body>"
+        "<header>Header Noise</header>"
+        "<nav>Nav Noise</nav>"
+        "<div class='navheader'>NavHeader Noise</div>"
+        "<h1>Main Heading</h1>"
+        "<p>Hello &amp; welcome to the <code>__init__.py</code> guide.</p>"
+        "<h2>Steps</h2>"
+        "<ul><li>First item</li><li>Second item</li></ul>"
+        "<pre><code>def hello():\n    return 'hi'</code></pre>"
+        "<script>alert('body script noise');</script>"
+        "<style>.body-noise { display: none; }</style>"
+        "<div class='navfooter'>NavFooter Noise</div>"
+        "<footer>Footer Noise</footer>"
+        "</body></html>",
+        encoding="utf-8",
+    )
+    text = parse_document(doc)
+    for noise in (
+        "Title Noise",
+        "Header Noise",
+        "Nav Noise",
+        "NavHeader Noise",
+        "NavFooter Noise",
+        "Footer Noise",
+        "head script noise",
+        "body script noise",
+        "display: none",
+        "alert(",
+    ):
+        assert noise not in text
+    assert text.startswith("Main Heading")
+    assert "Hello & welcome to the __init__.py guide." in text
+    assert "- First item" in text
+    assert "- Second item" in text
+    assert "def hello():\n    return 'hi'" in text
+
+
+def test_parse_html_prefers_main_content(tmp_path):
+    doc = tmp_path / "main.htm"
+    doc.write_text(
+        "<body><header><div>Custom Header Noise</div></header>"
+        "<aside>Sidebar Noise</aside>"
+        "<main><article><h1>Real Article</h1><p>Useful body text.</p>"
+        "<script>script noise</script></article></main>"
+        "<footer>Footer Noise</footer></body>",
+        encoding="utf-8",
+    )
+    text = parse_document(doc)
+    assert "Real Article" in text
+    assert "Useful body text." in text
+    for noise in ("Custom Header Noise", "Sidebar Noise", "Footer Noise", "script noise"):
+        assert noise not in text
+
+
+def test_html_offsets_match_cleaned_text(tmp_path):
+    from app.services.chunker import ChunkConfig, chunk_document
+
+    doc = tmp_path / "long.html"
+    body = "".join(
+        f"<p>Paragraph {i} with <strong>readable</strong> words and "
+        f"<code>sample_code_{i}</code>.</p>"
+        for i in range(40)
+    )
+    doc.write_text(
+        f"<html><body><nav>Nav Noise</nav><main>{body}</main></body></html>",
+        encoding="utf-8",
+    )
+    parsed = parse_document(doc)
+    assert "Nav Noise" not in parsed
+    parents = chunk_document(parsed, ChunkConfig())
+    assert parents
+    for parent in parents:
+        assert parent.content == parsed[parent.char_start : parent.char_end]
+        for child in parent.children:
+            assert child.content == parsed[child.char_start : child.char_end]
