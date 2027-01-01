@@ -3,11 +3,15 @@
 Raw SQL only (pgvector cosine distance + PostgreSQL ts_rank). Winning child
 chunks are mapped to their parent content, parents are deduped, and rank order
 from RRF is preserved. No matches (or blank query) returns an empty list.
+
+Reranking: cross-encoder re-scoring of top-20 candidates -> top-k with rerank_score.
 """
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+
+from app.services.reranker import RerankResult
 
 DENSE_SQL = """
     SELECT c.id::text AS chunk_id,
@@ -155,3 +159,90 @@ async def hybrid_retrieve(
         if len(results) >= top_k:
             break
     return results
+
+
+async def hybrid_retrieve_with_rerank(
+    conn,
+    embedder,
+    query: str,
+    top_k: int = 5,
+    *,
+    candidate_k: int | None = None,
+    rrf_k: int = 60,
+    rerank: bool = True,
+) -> tuple[list[RerankResult], bool]:
+    """Run hybrid retrieval, optionally rerank top-20 candidates, return top-k.
+
+    Returns (results, rerank_applied). If rerank=False or reranker unavailable,
+    returns RRF-ordered results with rerank_score=None and rerank_applied=False.
+    """
+    from app.services.reranker import get_reranker
+
+    # Get more candidates for reranking (default 20 from config)
+    reranker = get_reranker()
+    rerank_top_k = reranker._get_rerank_top_k() if reranker.is_available else 20
+    candidate_limit = candidate_k if candidate_k is not None else max(rerank_top_k, top_k * 4, 20)
+
+    # Run hybrid retrieval to get candidates
+    results = await hybrid_retrieve(
+        conn,
+        embedder,
+        query,
+        top_k=rerank_top_k,
+        candidate_k=candidate_limit,
+        rrf_k=rrf_k,
+    )
+
+    if not rerank or not results:
+        # Return RRF order with rerank_score=None
+        rerank_results = [
+            RerankResult(
+                chunk_id=r.chunk_id,
+                parent_id=r.parent_id,
+                parent_content=r.parent_content,
+                document_path=r.document_path,
+                dense_score=r.dense_score,
+                fts_score=r.fts_score,
+                rrf_score=r.rrf_score,
+                rerank_score=None,
+            )
+            for r in results[:top_k]
+        ]
+        return rerank_results, False
+
+    # Try to rerank
+    if not reranker.is_available:
+        rerank_results = [
+            RerankResult(
+                chunk_id=r.chunk_id,
+                parent_id=r.parent_id,
+                parent_content=r.parent_content,
+                document_path=r.document_path,
+                dense_score=r.dense_score,
+                fts_score=r.fts_score,
+                rrf_score=r.rrf_score,
+                rerank_score=None,
+            )
+            for r in results[:top_k]
+        ]
+        return rerank_results, False
+
+    try:
+        reranked = reranker.rerank(query, results, top_k=top_k)
+        return reranked, True
+    except Exception:
+        # Fallback to RRF order on any reranker error
+        rerank_results = [
+            RerankResult(
+                chunk_id=r.chunk_id,
+                parent_id=r.parent_id,
+                parent_content=r.parent_content,
+                document_path=r.document_path,
+                dense_score=r.dense_score,
+                fts_score=r.fts_score,
+                rrf_score=r.rrf_score,
+                rerank_score=None,
+            )
+            for r in results[:top_k]
+        ]
+        return rerank_results, False
