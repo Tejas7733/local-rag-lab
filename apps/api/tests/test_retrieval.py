@@ -1,15 +1,66 @@
-"""Tests for hybrid retrieval: RRF merge, dense+FTS service, /retrieve endpoint."""
+"""Tests for hybrid retrieval: RRF merge, dense+FTS service, /retrieve endpoint, reranker."""
 import pytest
 from app.api.retrieve import get_embedder
 from app.db.models import INSERT_DOCUMENT
 from app.db.session import db
 from app.main import app
 from app.services.embedder import EmbeddingResult
-from app.services.retrieval import hybrid_retrieve, rrf_merge
+from app.services.retrieval import (
+    RetrievalResult,
+    hybrid_retrieve,
+    hybrid_retrieve_with_rerank,
+    rrf_merge,
+)
 from app.services.storage import store_chunk, store_parent
 from httpx import ASGITransport, AsyncClient
 
 DIM = 1024
+
+
+class FixedReranker:
+    """Test reranker returning fixed scores for deterministic ordering."""
+
+    def __init__(
+        self,
+        scores: list[float] | None = None,
+        content_scores: dict[str, float] | None = None,
+    ) -> None:
+        self.scores = scores
+        self.content_scores = content_scores
+        self.calls = 0
+
+    @property
+    def is_available(self) -> bool:
+        return True
+
+    def _get_rerank_top_k(self) -> int:
+        return 20
+
+    def rerank(self, query: str, results: list[RetrievalResult], top_k: int = 5):
+        from app.services.reranker import RerankResult
+
+        self.calls += 1
+        scores = self.scores or []
+        reranked = []
+        for i, r in enumerate(results):
+            if self.content_scores is not None:
+                score = self.content_scores.get(r.parent_content, 0.0)
+            else:
+                score = scores[i] if i < len(scores) else 0.0
+            reranked.append(
+                RerankResult(
+                    chunk_id=r.chunk_id,
+                    parent_id=r.parent_id,
+                    parent_content=r.parent_content,
+                    document_path=r.document_path,
+                    dense_score=r.dense_score,
+                    fts_score=r.fts_score,
+                    rrf_score=r.rrf_score,
+                    rerank_score=score,
+                )
+            )
+        reranked.sort(key=lambda x: x.rerank_score, reverse=True)
+        return reranked[:top_k]
 
 
 def _vec(axis: int = 0) -> list[float]:
@@ -179,15 +230,35 @@ async def test_retrieve_endpoint_returns_fused_results():
             conn, "fts.md", "bb" * 32, "FTS parent content", [("needle exact term", _vec(1))]
         )
 
-    app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+    import app.services.reranker as reranker_module
+
+    class UnavailableReranker:
+        @property
+        def is_available(self) -> bool:
+            return False
+
+        def _get_rerank_top_k(self) -> int:
+            return 20
+
+    original_get_reranker = reranker_module.get_reranker
+    reranker_module.get_reranker = lambda: UnavailableReranker()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.post("/api/v1/retrieve", json={"query": "needle", "top_k": 5})
+        app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+        try:
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    "/api/v1/retrieve", json={"query": "needle", "top_k": 5}
+                )
+        finally:
+            app.dependency_overrides.clear()
     finally:
-        app.dependency_overrides.clear()
+        reranker_module.get_reranker = original_get_reranker
 
     assert response.status_code == 200
-    results = response.json()["results"]
+    data = response.json()
+    assert data["rerank_applied"] is False
+    results = data["results"]
     assert [r["chunk_id"] for r in results] == [fts_id, dense_id]
     assert set(results[0]) == {
         "chunk_id",
@@ -196,23 +267,44 @@ async def test_retrieve_endpoint_returns_fused_results():
         "dense_score",
         "fts_score",
         "rrf_score",
+        "rerank_score",
     }
     assert results[0]["parent_content"] == "FTS parent content"
     assert results[0]["document_path"] == "fts.md"
     assert results[1]["fts_score"] is None
+    assert all(r["rerank_score"] is None for r in results)
 
 
 @pytest.mark.asyncio
 async def test_retrieve_endpoint_empty_db_returns_empty_results():
-    app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+    import app.services.reranker as reranker_module
+
+    class UnavailableReranker:
+        @property
+        def is_available(self) -> bool:
+            return False
+
+        def _get_rerank_top_k(self) -> int:
+            return 20
+
+    original_get_reranker = reranker_module.get_reranker
+    reranker_module.get_reranker = lambda: UnavailableReranker()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.post("/api/v1/retrieve", json={"query": "needle", "top_k": 5})
+        app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+        try:
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    "/api/v1/retrieve", json={"query": "needle", "top_k": 5}
+                )
+        finally:
+            app.dependency_overrides.clear()
     finally:
-        app.dependency_overrides.clear()
+        reranker_module.get_reranker = original_get_reranker
 
     assert response.status_code == 200
-    assert response.json() == {"results": []}
+    data = response.json()
+    assert data == {"results": [], "rerank_applied": False}
 
 
 @pytest.mark.asyncio
@@ -222,3 +314,248 @@ async def test_retrieve_endpoint_rejects_blank_query_and_bad_top_k():
         bad_k = await client.post("/api/v1/retrieve", json={"query": "needle", "top_k": 0})
     assert blank.status_code == 422
     assert bad_k.status_code == 422
+
+
+# --- Reranker tests (Issue #19) ---
+
+
+def test_reranker_reorders_by_score():
+    """FixedReranker reorders candidates by provided scores."""
+    reranker = FixedReranker(scores=[0.1, 0.9, 0.5])
+    from app.services.retrieval import RetrievalResult
+
+    candidates = [
+        RetrievalResult("c1", "p1", "content 1", "doc1.md", 0.8, 0.1, 0.5),
+        RetrievalResult("c2", "p2", "content 2", "doc2.md", 0.7, 0.2, 0.4),
+        RetrievalResult("c3", "p3", "content 3", "doc3.md", 0.6, 0.3, 0.3),
+    ]
+    reranked = reranker.rerank("query", candidates, top_k=3)
+    assert [r.chunk_id for r in reranked] == ["c2", "c3", "c1"]
+    assert reranked[0].rerank_score == 0.9
+    assert reranked[1].rerank_score == 0.5
+    assert reranked[2].rerank_score == 0.1
+
+
+@pytest.mark.asyncio
+async def test_hybrid_retrieve_with_rerank_applies_fake_reranker():
+    """hybrid_retrieve_with_rerank uses fake reranker and returns rerank_score."""
+    async with db.transaction() as conn:
+        _, [id1] = await _seed_doc(
+            conn, "doc1.md", "11" * 32, "Parent A", [("chunk A", _vec(0))]
+        )
+        _, [id2] = await _seed_doc(
+            conn, "doc2.md", "22" * 32, "Parent B", [("chunk B", _vec(1))]
+        )
+        _, [id3] = await _seed_doc(
+            conn, "doc3.md", "33" * 32, "Parent C", [("chunk C", _vec(2))]
+        )
+
+    # Patch get_reranker to return our fixed reranker
+    import app.services.reranker as reranker_module
+
+    fixed_reranker = FixedReranker(
+        content_scores={"Parent A": 0.1, "Parent B": 0.9, "Parent C": 0.5}
+    )  # Reorders: B, C, A regardless of input order
+    original_get_reranker = reranker_module.get_reranker
+    reranker_module.get_reranker = lambda: fixed_reranker
+    try:
+        async with db.connection() as conn:
+            results, applied = await hybrid_retrieve_with_rerank(
+                conn, FixedEmbedder(0), "needle", top_k=3, rerank=True
+            )
+    finally:
+        reranker_module.get_reranker = original_get_reranker
+
+    assert applied is True
+    assert len(results) == 3
+    assert [r.chunk_id for r in results] == [id2, id3, id1]
+    assert results[0].rerank_score == 0.9
+    assert results[1].rerank_score == 0.5
+    assert results[2].rerank_score == 0.1
+    assert all(r.rerank_score is not None for r in results)
+
+
+@pytest.mark.asyncio
+async def test_hybrid_retrieve_with_rerank_false_returns_rrf_order():
+    """rerank=False returns RRF order with rerank_score=None."""
+    async with db.transaction() as conn:
+        _, [id1] = await _seed_doc(
+            conn, "doc1.md", "11" * 32, "Parent A", [("chunk A", _vec(0))]
+        )
+        _, [id2] = await _seed_doc(
+            conn, "doc2.md", "22" * 32, "Parent B", [("chunk B", _vec(1))]
+        )
+
+    async with db.connection() as conn:
+        results, applied = await hybrid_retrieve_with_rerank(
+            conn, FixedEmbedder(0), "needle", top_k=2, rerank=False
+        )
+
+    assert applied is False
+    assert len(results) == 2
+    assert all(r.rerank_score is None for r in results)
+
+
+@pytest.mark.asyncio
+async def test_hybrid_retrieve_with_rerank_unavailable_falls_back():
+    """Unavailable reranker falls back to RRF order with rerank_score=None."""
+    import app.services.reranker as reranker_module
+
+    class UnavailableReranker:
+        @property
+        def is_available(self) -> bool:
+            return False
+
+        def _get_rerank_top_k(self) -> int:
+            return 20
+
+    original_get_reranker = reranker_module.get_reranker
+    reranker_module.get_reranker = lambda: UnavailableReranker()
+    try:
+        async with db.transaction() as conn:
+            _, [id1] = await _seed_doc(
+                conn, "doc1.md", "11" * 32, "Parent A", [("chunk A", _vec(0))]
+            )
+            _, [id2] = await _seed_doc(
+                conn, "doc2.md", "22" * 32, "Parent B", [("chunk B", _vec(1))]
+            )
+
+        async with db.connection() as conn:
+            results, applied = await hybrid_retrieve_with_rerank(
+                conn, FixedEmbedder(0), "needle", top_k=2, rerank=True
+            )
+    finally:
+        reranker_module.get_reranker = original_get_reranker
+
+    assert applied is False
+    assert len(results) == 2
+    assert all(r.rerank_score is None for r in results)
+
+
+@pytest.mark.asyncio
+async def test_retrieve_endpoint_rerank_flag_default_true():
+    """Endpoint defaults rerank=true and includes rerank_score and rerank_applied."""
+    async with db.transaction() as conn:
+        _, [id1] = await _seed_doc(
+            conn, "doc1.md", "11" * 32, "Parent A", [("chunk A", _vec(0))]
+        )
+
+    import app.services.reranker as reranker_module
+
+    fixed_reranker = FixedReranker(scores=[0.9])
+    original_get_reranker = reranker_module.get_reranker
+    reranker_module.get_reranker = lambda: fixed_reranker
+    try:
+        app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+        try:
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    "/api/v1/retrieve", json={"query": "needle", "top_k": 5}
+                )
+        finally:
+            app.dependency_overrides.clear()
+    finally:
+        reranker_module.get_reranker = original_get_reranker
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["rerank_applied"] is True
+    assert len(data["results"]) == 1
+    assert "rerank_score" in data["results"][0]
+    assert data["results"][0]["rerank_score"] == 0.9
+
+
+@pytest.mark.asyncio
+async def test_retrieve_endpoint_rerank_false_returns_rrf_order():
+    """Endpoint with rerank=false returns RRF order, rerank_applied=false, rerank_score=null."""
+    async with db.transaction() as conn:
+        _, [id1] = await _seed_doc(
+            conn, "doc1.md", "11" * 32, "Parent A", [("chunk A", _vec(0))]
+        )
+        _, [id2] = await _seed_doc(
+            conn, "doc2.md", "22" * 32, "Parent B", [("chunk B", _vec(1))]
+        )
+
+    app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/api/v1/retrieve", json={"query": "needle", "top_k": 5, "rerank": False}
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["rerank_applied"] is False
+    assert len(data["results"]) == 2
+    assert all(r["rerank_score"] is None for r in data["results"])
+
+
+@pytest.mark.asyncio
+async def test_retrieve_endpoint_rerank_unavailable_fallback():
+    """Endpoint falls back to RRF when reranker unavailable, rerank_applied=false."""
+    import app.services.reranker as reranker_module
+
+    class UnavailableReranker:
+        @property
+        def is_available(self) -> bool:
+            return False
+
+        def _get_rerank_top_k(self) -> int:
+            return 20
+
+    original_get_reranker = reranker_module.get_reranker
+    reranker_module.get_reranker = lambda: UnavailableReranker()
+    try:
+        async with db.transaction() as conn:
+            _, [id1] = await _seed_doc(
+                conn, "doc1.md", "11" * 32, "Parent A", [("chunk A", _vec(0))]
+            )
+            _, [id2] = await _seed_doc(
+                conn, "doc2.md", "22" * 32, "Parent B", [("chunk B", _vec(1))]
+            )
+
+        app.dependency_overrides[get_embedder] = lambda: FixedEmbedder(0)
+        try:
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    "/api/v1/retrieve", json={"query": "needle", "top_k": 5}
+                )
+        finally:
+            app.dependency_overrides.clear()
+    finally:
+        reranker_module.get_reranker = original_get_reranker
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["rerank_applied"] is False
+    assert len(data["results"]) == 2
+    assert all(r["rerank_score"] is None for r in data["results"])
+
+
+def test_get_reranker_returns_singleton():
+    """get_reranker returns the same process-wide instance (loads once)."""
+    import app.services.reranker as reranker_module
+
+    original = reranker_module._reranker
+    reranker_module._reranker = None
+    try:
+        first = reranker_module.get_reranker()
+        second = reranker_module.get_reranker()
+        assert first is second
+    finally:
+        reranker_module._reranker = original
+
+
+def test_reranker_resolves_device_from_config():
+    """Reranker uses model/device/batch_size from config/models.yaml reranker role."""
+    from app.services.reranker import Reranker, load_reranker_role
+
+    model, device, batch_size, _ = load_reranker_role()
+    reranker = Reranker()
+    assert reranker.model_name == model
+    assert reranker._device == device
+    assert reranker.batch_size == batch_size

@@ -25,8 +25,8 @@ profiles:
     reranker:
       role: "reranker"
       provider: "local"
-      model: "bge-reranker-v2-m3"
-      device: "cpu"
+      model: "BAAI/bge-reranker-v2-m3"
+      device: "cuda"
       batch_size: 16
       top_k: 20
     judge:
@@ -57,8 +57,8 @@ profiles:
     reranker:
       role: "reranker"
       provider: "local"
-      model: "bge-reranker-v2-m3"
-      device: "cpu"
+      model: "BAAI/bge-reranker-v2-m3"
+      device: "cuda"
       batch_size: 16
       top_k: 20
     judge:
