@@ -20,8 +20,13 @@ DIM = 1024
 class FixedReranker:
     """Test reranker returning fixed scores for deterministic ordering."""
 
-    def __init__(self, scores: list[float]) -> None:
+    def __init__(
+        self,
+        scores: list[float] | None = None,
+        content_scores: dict[str, float] | None = None,
+    ) -> None:
         self.scores = scores
+        self.content_scores = content_scores
         self.calls = 0
 
     @property
@@ -35,19 +40,25 @@ class FixedReranker:
         from app.services.reranker import RerankResult
 
         self.calls += 1
-        reranked = [
-            RerankResult(
-                chunk_id=r.chunk_id,
-                parent_id=r.parent_id,
-                parent_content=r.parent_content,
-                document_path=r.document_path,
-                dense_score=r.dense_score,
-                fts_score=r.fts_score,
-                rrf_score=r.rrf_score,
-                rerank_score=self.scores[i] if i < len(self.scores) else 0.0,
+        scores = self.scores or []
+        reranked = []
+        for i, r in enumerate(results):
+            if self.content_scores is not None:
+                score = self.content_scores.get(r.parent_content, 0.0)
+            else:
+                score = scores[i] if i < len(scores) else 0.0
+            reranked.append(
+                RerankResult(
+                    chunk_id=r.chunk_id,
+                    parent_id=r.parent_id,
+                    parent_content=r.parent_content,
+                    document_path=r.document_path,
+                    dense_score=r.dense_score,
+                    fts_score=r.fts_score,
+                    rrf_score=r.rrf_score,
+                    rerank_score=score,
+                )
             )
-            for i, r in enumerate(results)
-        ]
         reranked.sort(key=lambda x: x.rerank_score, reverse=True)
         return reranked[:top_k]
 
@@ -342,7 +353,9 @@ async def test_hybrid_retrieve_with_rerank_applies_fake_reranker():
     # Patch get_reranker to return our fixed reranker
     import app.services.reranker as reranker_module
 
-    fixed_reranker = FixedReranker(scores=[0.1, 0.9, 0.5])  # Reorders: B, C, A
+    fixed_reranker = FixedReranker(
+        content_scores={"Parent A": 0.1, "Parent B": 0.9, "Parent C": 0.5}
+    )  # Reorders: B, C, A regardless of input order
     original_get_reranker = reranker_module.get_reranker
     reranker_module.get_reranker = lambda: fixed_reranker
     try:
@@ -521,3 +534,28 @@ async def test_retrieve_endpoint_rerank_unavailable_fallback():
     assert data["rerank_applied"] is False
     assert len(data["results"]) == 2
     assert all(r["rerank_score"] is None for r in data["results"])
+
+
+def test_get_reranker_returns_singleton():
+    """get_reranker returns the same process-wide instance (loads once)."""
+    import app.services.reranker as reranker_module
+
+    original = reranker_module._reranker
+    reranker_module._reranker = None
+    try:
+        first = reranker_module.get_reranker()
+        second = reranker_module.get_reranker()
+        assert first is second
+    finally:
+        reranker_module._reranker = original
+
+
+def test_reranker_resolves_device_from_config():
+    """Reranker uses model/device/batch_size from config/models.yaml reranker role."""
+    from app.services.reranker import Reranker, load_reranker_role
+
+    model, device, batch_size, _ = load_reranker_role()
+    reranker = Reranker()
+    assert reranker.model_name == model
+    assert reranker._device == device
+    assert reranker.batch_size == batch_size
